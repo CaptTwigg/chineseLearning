@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#c2410c"/>
+  <text x="256" y="300" text-anchor="middle" font-family="system-ui, sans-serif" font-size="200" font-weight="700" fill="#fff">nǐ</text>
+  <path d="M120 390 q68 -60 136 0 t136 0" stroke="#fff" stroke-width="22" fill="none" stroke-linecap="round"/>
+</svg>
