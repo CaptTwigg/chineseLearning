@@ -46,34 +46,21 @@ Keys stay in the browser (IndexedDB) and are stripped from synced data.
 
 > Note: the plan called for a Paraformer model; the app uses the Zipformer-CTC Chinese model because it has a CORS-friendly public host.
 
-## Deploy (Docker / Dockge + Cloudflare Tunnel + Access)
+## Deploy (Docker / Dockge, behind your VPN)
 
 The app ships as one nginx image, `ghcr.io/capttwigg/chineselearning`. GitHub Actions (`.github/workflows/docker.yml`) builds and publishes it on every push to `main`.
 
-`compose.yaml` runs two containers: the app, and `cloudflared`, which opens an outbound tunnel. You don't need to open any ports. Cloudflare provides HTTPS, which the microphone and service worker need, and Cloudflare Access handles login.
-
-1. **Create the tunnel:** in Cloudflare Zero Trust, go to **Networks → Tunnels → Create tunnel** and choose type *Cloudflared*.
-   - Copy the token.
-   - Add a public hostname such as `pinyin.example.com` with service **HTTP** and URL **`web:80`**.
-2. **Protect it:** go to **Access → Applications → Add → Self-hosted** and enter the same hostname.
-   - Add a policy, e.g. *Allow* with emails *you@…, partner@…*.
-   - Choose a login method; the One-time PIN email is easiest.
-   - A long session duration (e.g. 1 month) means the installed PWA rarely asks you to log in again.
-3. **Log in to GHCR once on the host**, because the repo and image are private.
+1. **Log in to GHCR once on the host**, because the repo and image are private.
    - Use a classic PAT with the `read:packages` scope.
    - Run `docker login ghcr.io -u CaptTwigg`.
-   - Alternatively, make the package public under GitHub → Packages and skip this step.
-4. **Add the stack in Dockge:** click **+ Compose**, name it `pinyin`, and paste `compose.yaml`.
-   - In the **.env** box, enter `TUNNEL_TOKEN=<token>` (see `.env.example`).
-   - Click **Deploy**.
+2. **Add the stack in Dockge:** click **+ Compose**, paste `compose.yaml` and click **Deploy**. The app listens on port `8088`.
+3. **HTTPS is required.** Browsers only allow the microphone and the service worker (offline mode and install) on `https://` or `localhost`, so `http://<nas-ip>:8088` will load but speaking practice won't work. Pick one way to get HTTPS:
+   - **Tailscale:** on the host, run `tailscale serve --bg 8088`. Then open `https://<host>.<tailnet>.ts.net` (a real certificate, nothing to install on your phone).
+   - **Other VPNs (WireGuard etc.):** put a reverse proxy with a certificate in front, e.g. Caddy or Nginx Proxy Manager using a DNS-challenge Let's Encrypt cert for a domain that points to the NAS's VPN IP.
 
-   On TrueNAS without Dockge, use **Apps → Install via YAML** with the same file, and put the token directly in place of `${TUNNEL_TOKEN…}`.
+**Updating the app:** push to `main` and wait for the workflow. Then click **Update** in Dockge. Open clients pick up the new version through the service worker.
 
-**Updating the app:** push to `main` and wait for the workflow. Then click **Update** in Dockge, or run `docker compose pull && docker compose up -d`. Open clients pick up the new version through the service worker.
-
-**Building on the host instead:** clone the repo into the stack folder and replace `image:` with `build: .`.
-
-The manifest is requested with credentials (`useCredentials` in `vite.config.ts`), so the Access cookie also applies when you install the PWA. Audio is cached on the device after first play. The ASR model is downloaded from Hugging Face, not from your server.
+Audio is cached on the device after first play. The ASR model is downloaded from Hugging Face, not from your server.
 
 ## Deploy (Cloudflare Pages, alternative)
 
