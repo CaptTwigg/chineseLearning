@@ -46,30 +46,34 @@ Keys stay in the browser (IndexedDB) and are stripped from synced data.
 
 > Note: the plan called for a Paraformer model; the app uses the Zipformer-CTC Chinese model because it has a CORS-friendly public host.
 
-## Deploy (TrueNAS + Cloudflare Tunnel + Access)
+## Deploy (Docker / Dockge + Cloudflare Tunnel + Access)
 
-This setup runs two containers on TrueNAS: nginx serves the static build, and `cloudflared` opens an outbound tunnel. You don't need to open any ports. Cloudflare provides HTTPS, which the microphone and service worker need, and Cloudflare Access handles login.
+The app ships as one nginx image, `ghcr.io/capttwigg/chineselearning`. GitHub Actions (`.github/workflows/docker.yml`) builds and publishes it on every push to `main`.
 
-1. **Build** on your PC with `npm run build`.
-2. **Copy files to a dataset**, e.g. `/mnt/tank/apps/pinyin-app/`:
-   - Copy `dist/` to `…/pinyin-app/dist/`.
-   - Copy `deploy/truenas/nginx.conf` to `…/pinyin-app/nginx.conf`.
+`compose.yaml` runs two containers: the app, and `cloudflared`, which opens an outbound tunnel. You don't need to open any ports. Cloudflare provides HTTPS, which the microphone and service worker need, and Cloudflare Access handles login.
 
-   Use an SMB share, or run `scp -r dist deploy/truenas/nginx.conf root@truenas:/mnt/tank/apps/pinyin-app/`.
-3. **Create the tunnel:** in Cloudflare Zero Trust, go to **Networks → Tunnels → Create tunnel** and choose type *Cloudflared*.
+1. **Create the tunnel:** in Cloudflare Zero Trust, go to **Networks → Tunnels → Create tunnel** and choose type *Cloudflared*.
    - Copy the token.
    - Add a public hostname such as `pinyin.example.com` with service **HTTP** and URL **`web:80`**.
-4. **Protect it:** go to **Access → Applications → Add → Self-hosted** and enter the same hostname.
+2. **Protect it:** go to **Access → Applications → Add → Self-hosted** and enter the same hostname.
    - Add a policy, e.g. *Allow* with emails *you@…, partner@…*.
    - Choose a login method; the One-time PIN email is easiest.
    - A long session duration (e.g. 1 month) means the installed PWA rarely asks you to log in again.
-5. **Install on TrueNAS:** go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste `deploy/truenas/compose.yaml`.
-   - Replace `APP_DIR` with your dataset path.
-   - Replace `YOUR_TUNNEL_TOKEN` with the token from step 3.
+3. **Log in to GHCR once on the host**, because the repo and image are private.
+   - Use a classic PAT with the `read:packages` scope.
+   - Run `docker login ghcr.io -u CaptTwigg`.
+   - Alternatively, make the package public under GitHub → Packages and skip this step.
+4. **Add the stack in Dockge:** click **+ Compose**, name it `pinyin`, and paste `compose.yaml`.
+   - In the **.env** box, enter `TUNNEL_TOKEN=<token>` (see `.env.example`).
+   - Click **Deploy**.
 
-**Updating the app:** run `npm run build` and copy `dist/` over the old one. You don't need to restart anything. Open clients pick up the new version through the service worker.
+   On TrueNAS without Dockge, use **Apps → Install via YAML** with the same file, and put the token directly in place of `${TUNNEL_TOKEN…}`.
 
-The manifest is requested with credentials (`useCredentials` in `vite.config.ts`), so the Access cookie also applies when you install the PWA. Audio is cached on the device after first play. The ASR model is downloaded from Hugging Face, not from your NAS.
+**Updating the app:** push to `main` and wait for the workflow. Then click **Update** in Dockge, or run `docker compose pull && docker compose up -d`. Open clients pick up the new version through the service worker.
+
+**Building on the host instead:** clone the repo into the stack folder and replace `image:` with `build: .`.
+
+The manifest is requested with credentials (`useCredentials` in `vite.config.ts`), so the Access cookie also applies when you install the PWA. Audio is cached on the device after first play. The ASR model is downloaded from Hugging Face, not from your server.
 
 ## Deploy (Cloudflare Pages, alternative)
 

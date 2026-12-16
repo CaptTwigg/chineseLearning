@@ -1,0 +1,19 @@
+# Dockge stack (also works with plain `docker compose up -d` or TrueNAS "Install via YAML").
+# Put TUNNEL_TOKEN in the stack's .env (Dockge: the ".env" editor under the compose file).
+services:
+  web:
+    image: ghcr.io/capttwigg/chineselearning:latest
+    # To build from a local checkout instead of pulling, replace `image:` with `build: .`
+    restart: unless-stopped
+    # Optional LAN access (no login, plain http, so the mic won't work):
+    # ports:
+    #   - "8088:80"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      - web
