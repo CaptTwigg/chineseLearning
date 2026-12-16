@@ -5,3 +5,6 @@ services:
     restart: unless-stopped
     ports:
       - "8088:80"
+    volumes:
+      # Synced progress (state.json + daily backup-YYYY-MM-DD.json). Change to your dataset path.
+      - /mnt/Storage1/chinese:/data

@@ -5,7 +5,7 @@ import { ProgressBar } from '../components/ProgressBar'
 import { ASR_DOWNLOAD_MB, deleteLocalModel, ensureLocalModel, isLocalModelCached } from '../lib/asr'
 import { speak } from '../lib/audio'
 import { exportAll, importAll, load, save, today, update, useDb } from '../lib/db'
-import { syncNow } from '../lib/sync'
+import { serverSyncAvailable, syncNow } from '../lib/sync'
 import type { FamilyMember, Profile, Settings, VoiceId } from '../types'
 
 const BLANK_MEMBER: FamilyMember = { name: '', relation: '', address: '' }
@@ -90,6 +90,8 @@ export default function Settings() {
   const [prof, setProf] = useState<Profile | null>(null)
   const [msg, setMsg] = useState('')
   const [syncing, setSyncing] = useState(false)
+  const [serverSync, setServerSync] = useState(false)
+  useEffect(() => void serverSyncAvailable().then(setServerSync), [])
 
   // Seed drafts once the stored values load (setState during render, not in an effect).
   if (storedSettings && !cfg) setCfg(storedSettings)
@@ -298,18 +300,26 @@ export default function Settings() {
       </section>
 
       <section className="card">
-        <h2>Sync (GitHub Gist)</h2>
-        <p className="small muted">Create a fine-grained token with Gists read/write. Leave Gist ID empty to create one on first sync.</p>
-        <div className="field">
-          <label htmlFor="gist-token">GitHub token</label>
-          <input id="gist-token" type="password" autoComplete="off" value={cfg.gist.token} onChange={(e) => setGist({ token: e.target.value })} />
-        </div>
-        <div className="field">
-          <label htmlFor="gist-id">Gist ID</label>
-          <input id="gist-id" autoComplete="off" value={cfg.gist.gistId} onChange={(e) => setGist({ gistId: e.target.value })} />
-        </div>
+        <h2>Sync</h2>
+        {serverSync ? (
+          <p className="small muted">Progress saves to this server automatically (on open, after changes and every minute).</p>
+        ) : (
+          <>
+            <p className="small muted">
+              This host has no sync storage, so use a GitHub Gist: create a fine-grained token with Gists read/write. Leave Gist ID empty to create one on first sync.
+            </p>
+            <div className="field">
+              <label htmlFor="gist-token">GitHub token</label>
+              <input id="gist-token" type="password" autoComplete="off" value={cfg.gist.token} onChange={(e) => setGist({ token: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="gist-id">Gist ID</label>
+              <input id="gist-id" autoComplete="off" value={cfg.gist.gistId} onChange={(e) => setGist({ gistId: e.target.value })} />
+            </div>
+          </>
+        )}
         <p className="small muted">Last sync: {lastSync}</p>
-        <button type="button" disabled={!cfg.gist.token || syncing} onClick={() => void runSync()}>
+        <button type="button" disabled={(!serverSync && !cfg.gist.token) || syncing} onClick={() => void runSync()}>
           {syncing ? 'Syncing…' : 'Sync now'}
         </button>
       </section>

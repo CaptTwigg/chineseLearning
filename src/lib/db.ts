@@ -48,6 +48,13 @@ export const DB_KEYS = Object.keys(defaults) as (keyof DbShape)[]
 
 const cache: Partial<DbShape> = {}
 const listeners = new Set<(key: keyof DbShape) => void>()
+const changeListeners = new Set<() => void>()
+
+/** Subscribe to user-made changes (not sync imports). Returns an unsubscribe function. */
+export function onLocalChange(fn: () => void): () => void {
+  changeListeners.add(fn)
+  return () => changeListeners.delete(fn)
+}
 
 export async function load<K extends keyof DbShape>(key: K): Promise<DbShape[K]> {
   if (cache[key] !== undefined) return cache[key] as DbShape[K]
@@ -67,6 +74,7 @@ export async function save<K extends keyof DbShape>(key: K, value: DbShape[K], t
     await set('updatedAt', now)
   }
   listeners.forEach((l) => l(key))
+  if (touch && key !== 'updatedAt') changeListeners.forEach((l) => l())
 }
 
 export async function update<K extends keyof DbShape>(key: K, fn: (v: DbShape[K]) => DbShape[K]): Promise<DbShape[K]> {

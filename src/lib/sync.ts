@@ -1,6 +1,6 @@
 import type { Card } from 'ts-fsrs'
 import type { Item, ReviewLogEntry, Settings } from '../types'
-import { exportAll, importAll, load, save, type DbShape } from './db'
+import { exportAll, importAll, load, onLocalChange, save, today, type DbShape } from './db'
 
 type Snapshot = Partial<DbShape> & { app?: string; version?: number }
 
@@ -65,8 +65,74 @@ async function gh(token: string, url: string, init: RequestInit = {}) {
   return res.json()
 }
 
-/** Pull, merge and push. Returns a short status message. */
-export async function syncNow(): Promise<string> {
+const base = import.meta.env.BASE_URL
+let serverProbe: Promise<boolean> | null = null
+
+/** True when the app is served by its own container, which stores progress on a volume. */
+export function serverSyncAvailable(): Promise<boolean> {
+  serverProbe ??= fetch(`${base}api/health`, { cache: 'no-store' })
+    .then(async (r) => r.ok && (await r.text()).trim() === 'pinyin-sync')
+    .catch(() => false)
+  return serverProbe
+}
+
+/** Merge into the local DB, keeping this device's secrets and any edits made while the sync was in flight. */
+async function applyMerged(merged: Snapshot, gist: Settings['gist']) {
+  const keep = (await load('settings')) as Settings
+  const latest = merge((await exportAll()) as Snapshot, merged)
+  const s = (latest.settings ?? keep) as Settings
+  await importAll({ ...latest, app: 'pinyin-app', settings: { ...s, ai: { ...s.ai, apiKey: keep.ai.apiKey }, gist } })
+  await save('updatedAt', latest.updatedAt ?? new Date().toISOString(), false)
+}
+
+async function syncServer(): Promise<string> {
+  const url = `${base}api/state.json`
+  const local = (await exportAll()) as Snapshot
+  const res = await fetch(url, { cache: 'no-store' })
+  if (!res.ok && res.status !== 404) throw new Error(`Server error ${res.status}`)
+  const merged = res.ok ? merge(local, (await res.json()) as Snapshot) : local
+
+  const settings = await load('settings')
+  const body = JSON.stringify({ ...merged, app: 'pinyin-app', version: 1, settings: stripSecrets((merged.settings ?? settings) as Settings) })
+  const put = (u: string) => fetch(u, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
+  const saved = await put(url)
+  if (!saved.ok) throw new Error(`Server refused save (${saved.status})`)
+  // One backup per day, so a bad merge can be rolled back from the volume.
+  const day = today()
+  if (localStorage.getItem('pinyin-backup-day') !== day && (await put(`${base}api/backup-${day}.json`)).ok) localStorage.setItem('pinyin-backup-day', day)
+
+  await applyMerged(merged, { ...settings.gist, lastSync: new Date().toISOString() })
+  return `Synced to server (${Object.keys(merged.cards ?? {}).length} cards).`
+}
+
+let running: Promise<string> | null = null
+
+/** Pull, merge and push (server volume if available, otherwise GitHub Gist). Returns a short status message. */
+export function syncNow(): Promise<string> {
+  running ??= (async () => ((await serverSyncAvailable()) ? syncServer() : syncGist()))().finally(() => {
+    running = null
+  })
+  return running
+}
+
+let autoStarted = false
+
+/** Background sync to the server volume: on start, shortly after changes, every minute and when the app is hidden. */
+export async function startAutoSync(onError: (msg: string) => void = console.warn) {
+  if (autoStarted || !(await serverSyncAvailable())) return
+  autoStarted = true
+  const run = () => void syncNow().catch((e) => onError(e instanceof Error ? e.message : String(e)))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onLocalChange(() => {
+    clearTimeout(timer)
+    timer = setTimeout(run, 5000)
+  })
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && run())
+  setInterval(() => document.visibilityState === 'visible' && run(), 60_000)
+  run()
+}
+
+async function syncGist(): Promise<string> {
   const settings = await load('settings')
   const { token } = settings.gist
   let { gistId } = settings.gist
@@ -88,11 +154,6 @@ export async function syncNow(): Promise<string> {
   if (gistId) await gh(token, `${API}/${gistId}`, { method: 'PATCH', body })
   else gistId = ((await gh(token, API, { method: 'POST', body })) as { id: string }).id
 
-  // Keep this device's secrets; take everything else from the merge.
-  const now = new Date().toISOString()
-  const keep = (await load('settings')) as Settings
-  const remoteSettings = (merged.settings ?? keep) as Settings
-  await importAll({ ...merged, app: 'pinyin-app', settings: { ...remoteSettings, ai: { ...remoteSettings.ai, apiKey: keep.ai.apiKey }, gist: { token, gistId, lastSync: now } } })
-  await save('updatedAt', merged.updatedAt ?? now, false)
+  await applyMerged(merged, { token, gistId, lastSync: new Date().toISOString() })
   return `Synced (${Object.keys(merged.cards ?? {}).length} cards).`
 }

@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { startAutoSync } from './lib/sync'
 import Home from './pages/Home'
 
 const Bootcamp = lazy(() => import('./pages/Bootcamp'))
@@ -20,6 +21,7 @@ const NAV = [
 ]
 
 export default function App() {
+  useEffect(() => void startAutoSync(), [])
   return (
     <HashRouter>
       <main className="app">
