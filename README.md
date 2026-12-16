@@ -46,7 +46,32 @@ Keys stay in the browser (IndexedDB) and are stripped from synced data.
 
 > Note: the plan called for a Paraformer model; the app uses the Zipformer-CTC Chinese model because it has a CORS-friendly public host.
 
-## Deploy (Cloudflare Pages)
+## Deploy (TrueNAS + Cloudflare Tunnel + Access)
+
+This setup runs two containers on TrueNAS: nginx serves the static build, and `cloudflared` opens an outbound tunnel. You don't need to open any ports. Cloudflare provides HTTPS, which the microphone and service worker need, and Cloudflare Access handles login.
+
+1. **Build** on your PC with `npm run build`.
+2. **Copy files to a dataset**, e.g. `/mnt/tank/apps/pinyin-app/`:
+   - Copy `dist/` to `…/pinyin-app/dist/`.
+   - Copy `deploy/truenas/nginx.conf` to `…/pinyin-app/nginx.conf`.
+
+   Use an SMB share, or run `scp -r dist deploy/truenas/nginx.conf root@truenas:/mnt/tank/apps/pinyin-app/`.
+3. **Create the tunnel:** in Cloudflare Zero Trust, go to **Networks → Tunnels → Create tunnel** and choose type *Cloudflared*.
+   - Copy the token.
+   - Add a public hostname such as `pinyin.example.com` with service **HTTP** and URL **`web:80`**.
+4. **Protect it:** go to **Access → Applications → Add → Self-hosted** and enter the same hostname.
+   - Add a policy, e.g. *Allow* with emails *you@…, partner@…*.
+   - Choose a login method; the One-time PIN email is easiest.
+   - A long session duration (e.g. 1 month) means the installed PWA rarely asks you to log in again.
+5. **Install on TrueNAS:** go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste `deploy/truenas/compose.yaml`.
+   - Replace `APP_DIR` with your dataset path.
+   - Replace `YOUR_TUNNEL_TOKEN` with the token from step 3.
+
+**Updating the app:** run `npm run build` and copy `dist/` over the old one. You don't need to restart anything. Open clients pick up the new version through the service worker.
+
+The manifest is requested with credentials (`useCredentials` in `vite.config.ts`), so the Access cookie also applies when you install the PWA. Audio is cached on the device after first play. The ASR model is downloaded from Hugging Face, not from your NAS.
+
+## Deploy (Cloudflare Pages, alternative)
 
 ```sh
 npm run build

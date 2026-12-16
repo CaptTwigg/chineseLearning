@@ -8,6 +8,8 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Send cookies with the manifest request so it passes Cloudflare Access.
+      useCredentials: true,
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Pinyin Ear & Voice',
